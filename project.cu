@@ -262,6 +262,94 @@ void cpu_upscale(unsigned char *input,unsigned char *output,int in_w,int in_h,in
     }
 }
 
+void cpu_smooth_gaussian(unsigned char *input,unsigned char *output,int w,int h){
+    int kernel[3][3]={
+        {1,2,1}, {2,4,2}, {1,2,1}
+    };
+
+    for(int y=0;y<h;y++){
+        for(int x=0;x<w;x++){
+            if(x==0||y==0||x==w-1||y==h-1){
+                for(int c=0;c<3;c++){
+                    output[IDX3(x,y,w,c)]=input[IDX3(x,y,w,c)];
+                }
+                continue;
+            }
+            for(int c=0;c<3;c++){
+                int sum=0;
+                for(int ky=-1;ky<=1;ky++){
+                    for(int kx=-1;kx<=1;kx++){
+                        int px=x+kx;
+                        int py=y+ky;
+                        sum+=input[IDX3(px,py,w,c)]*kernel[ky+1][kx+1];
+                    }
+                }
+                int val=sum/16;
+                if(val<0)val=0;
+                if(val>255)val=255;
+                output[IDX3(x,y,w,c)]=(unsigned char)val;
+            }
+        }
+    }
+}
+
+void cpu_smooth_mean(unsigned char *input,unsigned char *output,int w,int h){
+    for(int y=0;y<h;y++){
+        for(int x=0;x<w;x++){
+            if(x==0||y==0||x==w-1||y==h-1){
+                for(int c=0;c<3;c++){
+                    output[IDX3(x,y,w,c)]=input[IDX3(x,y,w,c)];
+                }
+                continue;
+            }
+            for(int c=0;c<3;c++){
+                int sum=0;
+                for(int ky=-1;ky<=1;ky++){
+                    for(int kx=-1;kx<=1;kx++){
+                        int px=x+kx;
+                        int py=y+ky;
+                        sum+=input[IDX3(px,py,w,c)];
+                    }
+                }
+                int val=sum/9;
+                if(val<0)val=0;
+                if(val>255)val=255;
+                output[IDX3(x,y,w,c)]=(unsigned char)val;
+            }
+        }
+    }
+}
+
+void cpu_sharpen(unsigned char *input,unsigned char *output,int w,int h){
+    int kernel[3][3]={
+        {0,-1,0}, {-1,5,-1}, {0,-1,0}
+    };
+
+    for(int y=0;y<h;y++){
+        for(int x=0;x<w;x++){
+            if(x==0||y==0||x==w-1||y==h-1){
+                for(int c=0;c<3;c++){
+                    output[IDX3(x,y,w,c)]=input[IDX3(x,y,w,c)];
+                }
+                continue;
+            }
+            for(int c=0;c<3;c++){
+                int sum=0;
+                for(int ky=-1;ky<=1;ky++){
+                    for(int kx=-1;kx<=1;kx++){
+                        int px=x+kx;
+                        int py=y+ky;
+                        sum+=input[IDX3(px,py,w,c)]*kernel[ky+1][kx+1];
+                    }
+                }
+                if(sum<0)sum=0;
+                if(sum>255)sum=255;
+                output[IDX3(x,y,w,c)]=(unsigned char)sum;
+            }
+        }
+    }
+}
+
 int main(){
     unsigned char *h_input;
     int in_w,in_h;
@@ -313,8 +401,10 @@ int main(){
     size_t out_bytes=out_size*sizeof(unsigned char);
 
     unsigned char *h_output=(unsigned char*)malloc(out_bytes);
+    unsigned char *h_cpu_upscaled=(unsigned char*)malloc(out_bytes);
+    unsigned char *h_cpu_smoothed=(unsigned char*)malloc(out_bytes);
     unsigned char *h_cpu_output=(unsigned char*)malloc(out_bytes);
-    if(!h_cpu_output){
+    if(!h_cpu_output||!h_cpu_upscaled||!h_cpu_smoothed){
         fprintf(stderr,"Failed to allocate host cpu output\n");
         return 1;
     }
@@ -352,12 +442,23 @@ int main(){
     cudaMemcpy(h_output,d_output,out_bytes,cudaMemcpyDeviceToHost);
 
     clock_t cpu_start = clock();
-    cpu_upscale(h_input,h_cpu_output,in_w,in_h,out_w,out_h);
+    cpu_upscale(h_input,h_cpu_upscaled,in_w,in_h,out_w,out_h);
+    if (smoothing_choice == 1) {
+        cpu_smooth_gaussian(h_cpu_upscaled,h_cpu_smoothed,out_w,out_h);
+    } else if (smoothing_choice == 2) {
+        cpu_smooth_mean(h_cpu_upscaled,h_cpu_smoothed,out_w,out_h);
+    }
+    cpu_sharpen(h_cpu_smoothed,h_cpu_output,out_w,out_h);
     clock_t cpu_end = clock();
     double cpu_ms = ((double)(cpu_end - cpu_start)) * 1000.0 / CLOCKS_PER_SEC;
 
     write_ppm("output.ppm",h_output,out_w,out_h);
 
+    if (smoothing_choice == 1) {
+        printf("Selected filter: Gaussian\n");
+    } else if (smoothing_choice == 2) {
+        printf("Selected filter: Mean\n");
+    }
     printf("Upscaled + Smoothed + Sharpened image saved\n");
     printf("GPU time (ms): %.3f\n", gpu_ms);
     printf("CPU time (ms): %.3f\n", cpu_ms);
@@ -367,6 +468,8 @@ int main(){
 
     free(h_input);
     free(h_output);
+    free(h_cpu_upscaled);
+    free(h_cpu_smoothed);
     free(h_cpu_output);
 
     cudaFree(d_input);
