@@ -190,6 +190,66 @@ __global__ void sharpen(unsigned char *input,unsigned char *output,int w,int h){
     }
 }
 
+__global__ void smooth_gaussian(unsigned char *input,unsigned char *output,int w,int h){
+    int x=blockIdx.x*blockDim.x+threadIdx.x;
+    int y=blockIdx.y*blockDim.y+threadIdx.y;
+
+    if(x>=w||y>=h)return;
+    if(x==0||y==0||x==w-1||y==h-1){
+        for(int c=0;c<3;c++){
+            output[IDX3(x,y,w,c)]=input[IDX3(x,y,w,c)];
+        }
+        return;
+    }
+
+    int kernel[3][3]={
+        {1,2,1}, {2,4,2}, {1,2,1}
+    };
+
+    for(int c=0;c<3;c++){
+        int sum=0;
+        for(int ky=-1;ky<=1;ky++){
+            for(int kx=-1;kx<=1;kx++){
+                int px=x+kx;
+                int py=y+ky;
+                sum+=input[IDX3(px,py,w,c)]*kernel[ky+1][kx+1];
+            }
+        }
+        int val=sum/16;
+        if(val<0)val=0;
+        if(val>255)val=255;
+        output[IDX3(x,y,w,c)]=(unsigned char)val;
+    }
+}
+
+__global__ void smooth_mean(unsigned char *input,unsigned char *output,int w,int h){
+    int x=blockIdx.x*blockDim.x+threadIdx.x;
+    int y=blockIdx.y*blockDim.y+threadIdx.y;
+
+    if(x>=w||y>=h)return;
+    if(x==0||y==0||x==w-1||y==h-1){
+        for(int c=0;c<3;c++){
+            output[IDX3(x,y,w,c)]=input[IDX3(x,y,w,c)];
+        }
+        return;
+    }
+
+    for(int c=0;c<3;c++){
+        int sum=0;
+        for(int ky=-1;ky<=1;ky++){
+            for(int kx=-1;kx<=1;kx++){
+                int px=x+kx;
+                int py=y+ky;
+                sum+=input[IDX3(px,py,w,c)];
+            }
+        }
+        int val=sum/9;
+        if(val<0)val=0;
+        if(val>255)val=255;
+        output[IDX3(x,y,w,c)]=(unsigned char)val;
+    }
+}
+
 void cpu_upscale(unsigned char *input,unsigned char *output,int in_w,int in_h,int out_w,int out_h){
     for(int y=0;y<out_h;y++){
         for(int x=0;x<out_w;x++){
@@ -231,6 +291,17 @@ int main(){
         return 1;
     }
 
+    int smoothing_choice = 0;
+    printf("Choose smoothing method:\n1. Gaussian Filter\n2. Mean Filter\n");
+    if (scanf("%d", &smoothing_choice) != 1) {
+        fprintf(stderr,"Invalid smoothing choice\n");
+        return 1;
+    }
+    if (smoothing_choice != 1 && smoothing_choice != 2) {
+        fprintf(stderr,"Invalid smoothing choice\n");
+        return 1;
+    }
+
     read_ppm(input_path,&h_input,&in_w,&in_h);
 
     int out_w=in_w*scale;
@@ -248,10 +319,11 @@ int main(){
         return 1;
     }
 
-    unsigned char *d_input,*d_upscaled,*d_output;
+    unsigned char *d_input,*d_upscaled,*d_smoothed,*d_output;
 
     cudaMalloc((void**)&d_input,in_bytes);
     cudaMalloc((void**)&d_upscaled,out_bytes);
+    cudaMalloc((void**)&d_smoothed,out_bytes);
     cudaMalloc((void**)&d_output,out_bytes);
 
     cudaMemcpy(d_input,h_input,in_bytes,cudaMemcpyHostToDevice);
@@ -265,7 +337,12 @@ int main(){
 
     cudaEventRecord(start);
     upscale_bilinear<<<grid,block>>>(d_input,d_upscaled,in_w,in_h,out_w,out_h);
-    sharpen<<<grid,block>>>(d_upscaled,d_output,out_w,out_h);
+    if (smoothing_choice == 1) {
+        smooth_gaussian<<<grid,block>>>(d_upscaled,d_smoothed,out_w,out_h);
+    } else if (smoothing_choice == 2) {
+        smooth_mean<<<grid,block>>>(d_upscaled,d_smoothed,out_w,out_h);
+    }
+    sharpen<<<grid,block>>>(d_smoothed,d_output,out_w,out_h);
     cudaEventRecord(stop);
     cudaEventSynchronize(stop);
 
@@ -281,7 +358,7 @@ int main(){
 
     write_ppm("output.ppm",h_output,out_w,out_h);
 
-    printf("Done: Upscaled + Sharpened image saved as output.ppm\n");
+    printf("Upscaled + Smoothed + Sharpened image saved\n");
     printf("GPU time (ms): %.3f\n", gpu_ms);
     printf("CPU time (ms): %.3f\n", cpu_ms);
     if (gpu_ms > 0.0f) {
@@ -294,6 +371,7 @@ int main(){
 
     cudaFree(d_input);
     cudaFree(d_upscaled);
+    cudaFree(d_smoothed);
     cudaFree(d_output);
     cudaEventDestroy(start);
     cudaEventDestroy(stop);
