@@ -250,6 +250,54 @@ __global__ void smooth_mean(unsigned char *input,unsigned char *output,int w,int
     }
 }
 
+__global__ void sobel(unsigned char *input,unsigned char *output,int w,int h){
+    int x=blockIdx.x*blockDim.x+threadIdx.x;
+    int y=blockIdx.y*blockDim.y+threadIdx.y;
+
+    if(x>=w||y>=h)return;
+    if(x==0||y==0||x==w-1||y==h-1){
+        for(int c=0;c<3;c++){
+            output[IDX3(x,y,w,c)]=input[IDX3(x,y,w,c)];
+        }
+        return;
+    }
+
+    float gx_r=0,gx_g=0,gx_b=0;
+    float gy_r=0,gy_g=0,gy_b=0;
+
+    gx_r += -1.0f * input[IDX3(x-1,y-1,w,0)] + 1.0f * input[IDX3(x+1,y-1,w,0)];
+    gx_r += -2.0f * input[IDX3(x-1,y,w,0)]   + 2.0f * input[IDX3(x+1,y,w,0)];
+    gx_r += -1.0f * input[IDX3(x-1,y+1,w,0)] + 1.0f * input[IDX3(x+1,y+1,w,0)];
+
+    gy_r += -1.0f * input[IDX3(x-1,y-1,w,0)] - 2.0f * input[IDX3(x,y-1,w,0)] - 1.0f * input[IDX3(x+1,y-1,w,0)];
+    gy_r +=  1.0f * input[IDX3(x-1,y+1,w,0)] + 2.0f * input[IDX3(x,y+1,w,0)] + 1.0f * input[IDX3(x+1,y+1,w,0)];
+
+    gx_g += -1.0f * input[IDX3(x-1,y-1,w,1)] + 1.0f * input[IDX3(x+1,y-1,w,1)];
+    gx_g += -2.0f * input[IDX3(x-1,y,w,1)]   + 2.0f * input[IDX3(x+1,y,w,1)];
+    gx_g += -1.0f * input[IDX3(x-1,y+1,w,1)] + 1.0f * input[IDX3(x+1,y+1,w,1)];
+
+    gy_g += -1.0f * input[IDX3(x-1,y-1,w,1)] - 2.0f * input[IDX3(x,y-1,w,1)] - 1.0f * input[IDX3(x+1,y-1,w,1)];
+    gy_g +=  1.0f * input[IDX3(x-1,y+1,w,1)] + 2.0f * input[IDX3(x,y+1,w,1)] + 1.0f * input[IDX3(x+1,y+1,w,1)];
+
+    gx_b += -1.0f * input[IDX3(x-1,y-1,w,2)] + 1.0f * input[IDX3(x+1,y-1,w,2)];
+    gx_b += -2.0f * input[IDX3(x-1,y,w,2)]   + 2.0f * input[IDX3(x+1,y,w,2)];
+    gx_b += -1.0f * input[IDX3(x-1,y+1,w,2)] + 1.0f * input[IDX3(x+1,y+1,w,2)];
+
+    gy_b += -1.0f * input[IDX3(x-1,y-1,w,2)] - 2.0f * input[IDX3(x,y-1,w,2)] - 1.0f * input[IDX3(x+1,y-1,w,2)];
+    gy_b +=  1.0f * input[IDX3(x-1,y+1,w,2)] + 2.0f * input[IDX3(x,y+1,w,2)] + 1.0f * input[IDX3(x+1,y+1,w,2)];
+
+    float gray_gx = 0.299f * gx_r + 0.587f * gx_g + 0.114f * gx_b;
+    float gray_gy = 0.299f * gy_r + 0.587f * gy_g + 0.114f * gy_b;
+
+    float mag = fabsf(gray_gx) + fabsf(gray_gy);
+    if(mag > 255.0f) mag = 255.0f;
+    unsigned char val = (unsigned char)mag;
+
+    for(int c=0;c<3;c++){
+        output[IDX3(x,y,w,c)] = val;
+    }
+}
+
 void cpu_upscale(unsigned char *input,unsigned char *output,int in_w,int in_h,int out_w,int out_h){
     for(int y=0;y<out_h;y++){
         for(int x=0;x<out_w;x++){
@@ -315,6 +363,54 @@ void cpu_smooth_mean(unsigned char *input,unsigned char *output,int w,int h){
                 if(val<0)val=0;
                 if(val>255)val=255;
                 output[IDX3(x,y,w,c)]=(unsigned char)val;
+            }
+        }
+    }
+}
+
+void cpu_sobel(unsigned char *input,unsigned char *output,int w,int h){
+    for(int y=0;y<h;y++){
+        for(int x=0;x<w;x++){
+            if(x==0||y==0||x==w-1||y==h-1){
+                for(int c=0;c<3;c++){
+                    output[IDX3(x,y,w,c)]=input[IDX3(x,y,w,c)];
+                }
+                continue;
+            }
+
+            float gx_r=0,gx_g=0,gx_b=0;
+            float gy_r=0,gy_g=0,gy_b=0;
+
+            gx_r += -1.0f * input[IDX3(x-1,y-1,w,0)] + 1.0f * input[IDX3(x+1,y-1,w,0)];
+            gx_r += -2.0f * input[IDX3(x-1,y,w,0)]   + 2.0f * input[IDX3(x+1,y,w,0)];
+            gx_r += -1.0f * input[IDX3(x-1,y+1,w,0)] + 1.0f * input[IDX3(x+1,y+1,w,0)];
+
+            gy_r += -1.0f * input[IDX3(x-1,y-1,w,0)] - 2.0f * input[IDX3(x,y-1,w,0)] - 1.0f * input[IDX3(x+1,y-1,w,0)];
+            gy_r +=  1.0f * input[IDX3(x-1,y+1,w,0)] + 2.0f * input[IDX3(x,y+1,w,0)] + 1.0f * input[IDX3(x+1,y+1,w,0)];
+
+            gx_g += -1.0f * input[IDX3(x-1,y-1,w,1)] + 1.0f * input[IDX3(x+1,y-1,w,1)];
+            gx_g += -2.0f * input[IDX3(x-1,y,w,1)]   + 2.0f * input[IDX3(x+1,y,w,1)];
+            gx_g += -1.0f * input[IDX3(x-1,y+1,w,1)] + 1.0f * input[IDX3(x+1,y+1,w,1)];
+
+            gy_g += -1.0f * input[IDX3(x-1,y-1,w,1)] - 2.0f * input[IDX3(x,y-1,w,1)] - 1.0f * input[IDX3(x+1,y-1,w,1)];
+            gy_g +=  1.0f * input[IDX3(x-1,y+1,w,1)] + 2.0f * input[IDX3(x,y+1,w,1)] + 1.0f * input[IDX3(x+1,y+1,w,1)];
+
+            gx_b += -1.0f * input[IDX3(x-1,y-1,w,2)] + 1.0f * input[IDX3(x+1,y-1,w,2)];
+            gx_b += -2.0f * input[IDX3(x-1,y,w,2)]   + 2.0f * input[IDX3(x+1,y,w,2)];
+            gx_b += -1.0f * input[IDX3(x-1,y+1,w,2)] + 1.0f * input[IDX3(x+1,y+1,w,2)];
+
+            gy_b += -1.0f * input[IDX3(x-1,y-1,w,2)] - 2.0f * input[IDX3(x,y-1,w,2)] - 1.0f * input[IDX3(x+1,y-1,w,2)];
+            gy_b +=  1.0f * input[IDX3(x-1,y+1,w,2)] + 2.0f * input[IDX3(x,y+1,w,2)] + 1.0f * input[IDX3(x+1,y+1,w,2)];
+
+            float gray_gx = 0.299f * gx_r + 0.587f * gx_g + 0.114f * gx_b;
+            float gray_gy = 0.299f * gy_r + 0.587f * gy_g + 0.114f * gy_b;
+
+            float mag = fabsf(gray_gx) + fabsf(gray_gy);
+            if(mag > 255.0f) mag = 255.0f;
+            unsigned char val = (unsigned char)mag;
+
+            for(int c=0;c<3;c++){
+                output[IDX3(x,y,w,c)] = val;
             }
         }
     }
@@ -390,6 +486,17 @@ int main(){
         return 1;
     }
 
+    int sobel_choice = 0;
+    printf("Choose edge detection method:\n1. Sobel Edge Detection\n2. None\n");
+    if (scanf("%d", &sobel_choice) != 1) {
+        fprintf(stderr,"Invalid edge detection choice\n");
+        return 1;
+    }
+    if (sobel_choice != 1 && sobel_choice != 2) {
+        fprintf(stderr,"Invalid edge detection choice\n");
+        return 1;
+    }
+
     read_ppm(input_path,&h_input,&in_w,&in_h);
 
     int out_w=in_w*scale;
@@ -403,17 +510,19 @@ int main(){
     unsigned char *h_output=(unsigned char*)malloc(out_bytes);
     unsigned char *h_cpu_upscaled=(unsigned char*)malloc(out_bytes);
     unsigned char *h_cpu_smoothed=(unsigned char*)malloc(out_bytes);
+    unsigned char *h_cpu_sobel=(unsigned char*)malloc(out_bytes);
     unsigned char *h_cpu_output=(unsigned char*)malloc(out_bytes);
-    if(!h_cpu_output||!h_cpu_upscaled||!h_cpu_smoothed){
+    if(!h_cpu_output||!h_cpu_upscaled||!h_cpu_smoothed||!h_cpu_sobel){
         fprintf(stderr,"Failed to allocate host cpu output\n");
         return 1;
     }
 
-    unsigned char *d_input,*d_upscaled,*d_smoothed,*d_output;
+    unsigned char *d_input,*d_upscaled,*d_smoothed,*d_sobel,*d_output;
 
     cudaMalloc((void**)&d_input,in_bytes);
     cudaMalloc((void**)&d_upscaled,out_bytes);
     cudaMalloc((void**)&d_smoothed,out_bytes);
+    cudaMalloc((void**)&d_sobel,out_bytes);
     cudaMalloc((void**)&d_output,out_bytes);
 
     cudaMemcpy(d_input,h_input,in_bytes,cudaMemcpyHostToDevice);
@@ -432,7 +541,13 @@ int main(){
     } else if (smoothing_choice == 2) {
         smooth_mean<<<grid,block>>>(d_upscaled,d_smoothed,out_w,out_h);
     }
-    sharpen<<<grid,block>>>(d_smoothed,d_output,out_w,out_h);
+    if (sobel_choice == 1) {
+        sobel<<<grid,block>>>(d_smoothed,d_sobel,out_w,out_h);
+        sharpen<<<grid,block>>>(d_sobel,d_output,out_w,out_h);
+    }
+    if (sobel_choice == 2) {
+        sharpen<<<grid,block>>>(d_smoothed,d_output,out_w,out_h);
+    }
     cudaEventRecord(stop);
     cudaEventSynchronize(stop);
 
@@ -448,16 +563,28 @@ int main(){
     } else if (smoothing_choice == 2) {
         cpu_smooth_mean(h_cpu_upscaled,h_cpu_smoothed,out_w,out_h);
     }
-    cpu_sharpen(h_cpu_smoothed,h_cpu_output,out_w,out_h);
+    if (sobel_choice == 1) {
+        cpu_sobel(h_cpu_smoothed,h_cpu_sobel,out_w,out_h);
+        cpu_sharpen(h_cpu_sobel,h_cpu_output,out_w,out_h);
+    }
+    if (sobel_choice == 2) {
+        cpu_sharpen(h_cpu_smoothed,h_cpu_output,out_w,out_h);
+    }
     clock_t cpu_end = clock();
     double cpu_ms = ((double)(cpu_end - cpu_start)) * 1000.0 / CLOCKS_PER_SEC;
 
-    write_ppm("output.ppm",h_output,out_w,out_h);
+    write_ppm("output_GPU.ppm",h_output,out_w,out_h);
+    write_ppm("output_CPU.ppm",h_cpu_output,out_w,out_h);
 
     if (smoothing_choice == 1) {
         printf("Selected filter: Gaussian\n");
     } else if (smoothing_choice == 2) {
         printf("Selected filter: Mean\n");
+    }
+    if (sobel_choice == 1) {
+        printf("Edge detection: Sobel\n");
+    } else {
+        printf("Edge detection: None\n");
     }
     printf("Upscaled + Smoothed + Sharpened image saved\n");
     printf("GPU time (ms): %.3f\n", gpu_ms);
@@ -470,11 +597,13 @@ int main(){
     free(h_output);
     free(h_cpu_upscaled);
     free(h_cpu_smoothed);
+    free(h_cpu_sobel);
     free(h_cpu_output);
 
     cudaFree(d_input);
     cudaFree(d_upscaled);
     cudaFree(d_smoothed);
+    cudaFree(d_sobel);
     cudaFree(d_output);
     cudaEventDestroy(start);
     cudaEventDestroy(stop);
