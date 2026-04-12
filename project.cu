@@ -482,8 +482,14 @@ int main(){
         return 1;
     }
     if (smoothing_choice != 1 && smoothing_choice != 2) {
-        fprintf(stderr,"Invalid smoothing choice\n");
-        return 1;
+        while (smoothing_choice != 1 && smoothing_choice != 2) {
+            while(getchar()!='\n');
+            printf("Enter a valid option (1-2): ");
+            if (scanf("%d", &smoothing_choice) != 1) {
+                fprintf(stderr,"Invalid smoothing choice\n");
+                return 1;
+            }
+        }
     }
 
     int sobel_choice = 0;
@@ -493,8 +499,14 @@ int main(){
         return 1;
     }
     if (sobel_choice != 1 && sobel_choice != 2) {
-        fprintf(stderr,"Invalid edge detection choice\n");
-        return 1;
+        while (sobel_choice != 1 && sobel_choice != 2) {
+            while(getchar()!='\n');
+            printf("Enter a valid option (1-2): ");
+            if (scanf("%d", &sobel_choice) != 1) {
+                fprintf(stderr,"Invalid edge detection choice\n");
+                return 1;
+            }
+        }
     }
 
     read_ppm(input_path,&h_input,&in_w,&in_h);
@@ -544,8 +556,7 @@ int main(){
     if (sobel_choice == 1) {
         sobel<<<grid,block>>>(d_smoothed,d_sobel,out_w,out_h);
         sharpen<<<grid,block>>>(d_sobel,d_output,out_w,out_h);
-    }
-    if (sobel_choice == 2) {
+    } else if (sobel_choice == 2) {
         sharpen<<<grid,block>>>(d_smoothed,d_output,out_w,out_h);
     }
     cudaEventRecord(stop);
@@ -566,8 +577,7 @@ int main(){
     if (sobel_choice == 1) {
         cpu_sobel(h_cpu_smoothed,h_cpu_sobel,out_w,out_h);
         cpu_sharpen(h_cpu_sobel,h_cpu_output,out_w,out_h);
-    }
-    if (sobel_choice == 2) {
+    } else if (sobel_choice == 2) {
         cpu_sharpen(h_cpu_smoothed,h_cpu_output,out_w,out_h);
     }
     clock_t cpu_end = clock();
@@ -576,17 +586,19 @@ int main(){
     write_ppm("output_GPU.ppm",h_output,out_w,out_h);
     write_ppm("output_CPU.ppm",h_cpu_output,out_w,out_h);
 
+    printf("Processing steps: Upscaled");
     if (smoothing_choice == 1) {
-        printf("Selected filter: Gaussian\n");
+        printf(" + Gaussian");
     } else if (smoothing_choice == 2) {
-        printf("Selected filter: Mean\n");
+        printf(" + Mean");
     }
+    printf(" + Sharpened");
     if (sobel_choice == 1) {
-        printf("Edge detection: Sobel\n");
-    } else {
-        printf("Edge detection: None\n");
+        printf(" + Sobel Edge");
+    } else if (sobel_choice == 2) {
+        printf(" + Edge Detection");
     }
-    printf("Upscaled + Smoothed + Sharpened image saved\n");
+    printf(" image saved\n");
     printf("GPU time (ms): %.3f\n", gpu_ms);
     printf("CPU time (ms): %.3f\n", cpu_ms);
     if (gpu_ms > 0.0f) {
